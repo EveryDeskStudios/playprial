@@ -1,0 +1,12 @@
+// Sound effects made on the spot, plus taps you can feel. No audio files.
+let ac, noise, on = true; export const setSound = v => { on = v; }; let last = 0;
+export function wake() { try { ac ||= new (window.AudioContext || window.webkitAudioContext)(); if (ac.state !== 'running') ac.resume().catch(() => {}); if (!noise) { noise = ac.createBuffer(1, ac.sampleRate * .4, ac.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; } } catch { ac = null; } }
+const hiss = (t, dur, f, q, v) => { const s = ac.createBufferSource(), b = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = noise; b.type = 'bandpass'; b.frequency.setValueAtTime(f, t); b.frequency.exponentialRampToValueAtTime(f * .45, t + dur); b.Q.value = q; g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.001, t + dur); s.connect(b).connect(g).connect(ac.destination); s.start(t, Math.random() * .1, dur); };
+const tone = (t, f, dur, v, type = 'sine') => { const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.value = f; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(v, t + .006); g.gain.exponentialRampToValueAtTime(.0001, t + dur); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + dur + .02); };
+export function play(n) {
+  if (!on || !ac || ac.state !== 'running') return; const t = ac.currentTime + .001; if (n === 'deal' && t - last < .04) return; last = t;
+  if (n === 'deal') hiss(t, .09, 3800 + Math.random() * 900, .8, .22); if (n === 'flip') { hiss(t, .06, 2600, 1.2, .2); tone(t + .01, 190, .04, .05); } if (n === 'fold') hiss(t, .2, 1500, .7, .24);
+  if (n === 'chip') for (let i = 0; i < 3; i++) { const u = t + i * .045 + Math.random() * .015; tone(u, 3100 + Math.random() * 1500, .07, .07, 'triangle'); tone(u, 1900 + Math.random() * 300, .05, .05); }
+  if (n === 'turn') { tone(t, 660, .16, .09); tone(t + .1, 880, .22, .08); } if (n === 'win') [523, 659, 784, 1047].forEach((f, i) => { tone(t + i * .09, f, .5, .08, 'triangle'); tone(t + i * .09, f * 2, .3, .02); }); if (n === 'lose') { tone(t, 220, .3, .09, 'triangle'); tone(t + .16, 174, .5, .09, 'triangle'); } if (n === 'tap') tone(t, 420, .03, .05);
+}
+export function buzz(kind = 'LIGHT') { if (!on) return; try { const c = window.Capacitor; if (c?.isNativePlatform?.()) c.nativePromise('Haptics', 'impact', { style: kind }).catch(() => {}); else navigator.vibrate?.(kind === 'LIGHT' ? 10 : 28); } catch { /* no haptics here */ } }

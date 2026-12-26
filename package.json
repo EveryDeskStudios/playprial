@@ -1,0 +1,33 @@
+{
+  "name": "prial",
+  "version": "1.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Three card brag for iPhone and Android",
+  "scripts": {
+    "start": "node server/server.js",
+    "test": "node --test \"test/*.test.js\"",
+    "sync": "cap sync",
+    "android": "cap open android",
+    "ios": "cap open ios",
+    "vendor": "esbuild vendor-three.js --bundle --format=esm --minify --outfile=www/vendor/three.min.js",
+    "test:phones": "python3 test/phones_test.py"
+  },
+  "dependencies": {
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/cli": "^9.2.1",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/haptics": "^9.0.0",
+    "@capacitor/ios": "^9.2.1",
+    "@fontsource-variable/figtree": "^6.0.0",
+    "@fontsource/alfa-slab-one": "^6.0.0",
+    "esbuild": "^0.28.2",
+    "three": "^0.187.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

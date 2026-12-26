@@ -1,0 +1,4 @@
+node_modules
+art/renders
+__pycache__
+.DS_Store

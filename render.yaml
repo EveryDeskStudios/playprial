@@ -1,0 +1,13 @@
+# Tells Render (render.com) how to run Prial. Free plan: no card needed; it sleeps after 15 idle minutes.
+services:
+  - type: web
+    name: playprial
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm install --omit=dev --ignore-scripts --no-audit --no-fund
+    startCommand: node server/server.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
