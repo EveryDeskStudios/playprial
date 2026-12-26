@@ -62,9 +62,9 @@ const unseal = async (key, s) => { const b = un64(s); return new TextDecoder().d
 // A record may be at most 4 KB, so the table travels as short lists.
 const packL = L => L ? [L.fold | 0, L.look | 0, L.min | 0, L.max | 0, L.div | 0, L.cover ?? -1, L.see | 0, L.blindMan | 0, L.keep | 0] : 0;
 const unpackL = a => { if (!Array.isArray(a)) return null; const [fold, look, min, max, div, cover, see, bm, keep] = a; if (keep) return { keep: 1 }; const L = { fold, look }; if (min) Object.assign(L, { min, max, div }); if (cover >= 0) L.cover = cover; if (see) L.see = see; if (bm) L.blindMan = 1; return L; };
-export const packView = (v, events = 10) => [v.h, v.ph, v.pot, v.cov.map(c => [c.id, c.amt]), v.stake, v.ante, v.mx, v.turn, v.dl, v.rd, v.show, v.res, v.start, v.ev.slice(-events).map(e => [e.k, e.t, e.p ?? 0, e.v ?? 0]), v.P.map(p => [p.i, p.n, p.a, p.c, p.st, p.b, p.x, p.r, p.y, p.g]), v.ms || 0, v.tm || 0, v.off || 0];
-export const unpackView = ([h, ph, pot, cov, stake, ante, mx, turn, dl, rd, show, res, start, ev, P, ms, tm, off], me, my, pk, L) => {
-  const v = { h, ph, pot, cov: cov.map(([id, amt]) => ({ id, amt })), stake, ante, mx, turn, dl, rd, me, show, res, start, my, L: unpackL(L), ms, tm, ev: ev.map(([k, t, p, x]) => ({ k, t, p: p || null, v: x })), P: P.map(([i, n, a, c, st, b, x, r, y, g]) => ({ i, n: cleanName(n), a, c, st, b, x, r, y, g })) };
+export const packView = (v, events = 10) => [v.h, v.ph, v.pot, v.cov.map(c => [c.id, c.amt]), v.stake, v.ante, v.mx, v.turn, v.dl, v.rd, v.show, v.res, v.start, v.ev.slice(-events).map(e => [e.k, e.t, e.p ?? 0, e.v ?? 0]), v.P.map(p => [p.i, p.n, p.a, p.c, p.st, p.b, p.x, p.r, p.o, p.g]), v.ms || 0, v.tm || 0, v.off || 0, v.champ || 0, v.nx, v.up];
+export const unpackView = ([h, ph, pot, cov, stake, ante, mx, turn, dl, rd, show, res, start, ev, P, ms, tm, off, champ, nx, up], me, my, pk, L) => {
+  const v = { h, ph, pot, cov: cov.map(([id, amt]) => ({ id, amt })), stake, ante, mx, turn, dl, rd, me, show, res, start, my, L: unpackL(L), ms, tm, champ: champ || null, nx, up, ev: ev.map(([k, t, p, x]) => ({ k, t, p: p || null, v: x })), P: P.map(([i, n, a, c, st, b, x, r, o, g]) => ({ i, n: cleanName(n), a, c, st, b, x, r, o, g })) };
   if (pk) v.pk = pk; if (off) v.off = off; return v;
 };
 

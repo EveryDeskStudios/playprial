@@ -55,10 +55,12 @@ export function secureRandom(n) {             // unbiased integer 0..n-1
   return b[0] % n;
 }
 const even = n => Math.floor(n / 2) * 2;
+// Knockout: nobody gets more chips. The ante climbs every few hands, so the night ends with one player holding the lot.
+const CLIMB = [1, 2, 3, 5, 8, 12, 20, 30, 50, 80, 120, 200]; export const RISE = 6;
 
 export class Table {
   constructor({ ante = 10, maxBet = 500, shuffleEvery = false, startChips = 2000, rnd = secureRandom } = {}) {
-    Object.assign(this, { ante: Math.max(2, even(ante)), maxBet: even(maxBet), shuffleEvery, startChips, rnd });
+    Object.assign(this, { ante: Math.max(2, even(ante)), base: Math.max(2, even(ante)), limit: even(maxBet) / Math.max(2, even(ante)), maxBet: even(maxBet), played: 0, champ: null, shut: false, shuffleEvery, startChips, rnd });
     this.players = []; this.phase = 'wait'; this.hand = 0; this.pot = 0; this.covers = []; this.stake = 0;
     this.dealer = null; this.turn = null; this.deck = []; this.needShuffle = true; this.events = []; this.ek = 0;
     this.show = {}; this.result = null; this.round = 0;
@@ -66,10 +68,13 @@ export class Table {
   ev(t, p, v) { this.events.push(v === undefined ? { k: ++this.ek, t, p } : { k: ++this.ek, t, p, v }); if (this.events.length > 40) this.events.shift(); }
   get(id) { return this.players.find(p => p.id === id); }
   get active() { return this.players.filter(p => p.st === 'in'); }
+  get alive() { return this.players.filter(p => !p.gone && !p.place); }                 // place: where a knocked-out player finished
+  get running() { return this.played > 0 && !this.champ; }
+  nextAnte() { return this.base * CLIMB[Math.min(CLIMB.length - 1, Math.floor(this.played / RISE))]; }
 
-  add({ id, name, av = 0, bot = null }) {
+  add({ id, name, av = 0, bot = null, chips = this.startChips, watch = false }) {
     if (this.players.length >= MAX_PLAYERS || this.get(id)) return false;
-    this.players.push({ id, name, av, bot, chips: this.startChips, buyins: 1, st: 'out', blind: true, cards: [], spare: null, peek: null, last: 0, sum: 0, gone: false });
+    this.players.push({ id, name, av, bot, chips: watch ? 0 : chips, place: watch ? -1 : 0, st: 'out', blind: true, cards: [], spare: null, peek: null, last: 0, sum: 0, gone: false });
     this.ev('join', id); return true;
   }
   remove(id) {
@@ -93,7 +98,22 @@ export class Table {
   }
   sweep() { for (const p of [...this.players]) if (p.gone) this.drop(p.id); }
 
-  canStart() { return this.phase !== 'bet' && this.players.filter(p => !p.gone).length >= MIN_PLAYERS; }
+  newGame() { this.sweep(); for (const p of this.players) Object.assign(p, { chips: this.startChips, place: 0, st: 'out', cards: [], spare: null, peek: null }); Object.assign(this, { champ: null, shut: false, played: 0, pot: 0, covers: [], needShuffle: true, phase: 'wait', result: null, show: {} }); }
+  // Between hands: whoever cannot pay the next ante is out, and the last one left has won.
+  check() {
+    if (this.phase === 'bet' || !this.running) return; const need = this.nextAnte(), on = this.alive; let out = on.filter(p => p.chips < need);
+    if (out.length === on.length) out = out.sort((a, b) => b.chips - a.chips).slice(1);
+    if (out.length) this.shut = true;                      // from here nobody can join this game, or leave and come back to it
+    for (const p of out) { this.pot += p.chips; p.chips = 0; p.place = on.length - out.length + 1; if (p.spare) { this.deck.push(...p.spare); p.spare = null; } this.ev('bust', p.id, p.place); }
+    const left = this.alive; if (left.length !== 1) return; const w = left[0]; this.champ = w.id;
+    if (this.pot) {
+      const amt = this.pot, had = this.result?.pots.find(x => x.id === w.id); w.chips += amt; this.pot = 0; if (had) had.amt += amt;
+      if (!this.result?.pots.length) { this.result = { how: 'fold', w: w.id, pots: [{ id: w.id, amt }], amt }; this.ev('win', w.id, amt); } else if (this.result.w === w.id) this.result.amt += amt;
+    }
+    this.ev('champ', w.id);
+  }
+
+  canStart() { return this.phase !== 'bet' && !this.champ && this.alive.length >= MIN_PLAYERS; }
   startHand() {
     if (!this.canStart()) return false;
     this.sweep(); this.hand++; this.show = {}; this.result = null; this.covers = []; this.stake = 0; this.round = 0;
@@ -105,18 +125,19 @@ export class Table {
       for (let i = this.deck.length - 1; i > 0; i--) { const j = this.rnd(i + 1); [this.deck[i], this.deck[j]] = [this.deck[j], this.deck[i]]; }
       this.needShuffle = false; this.ev('shuffle');
     }
-    const n = this.players.length, di = this.players.findIndex(p => p.id === this.dealer);
-    const d = di < 0 ? this.rnd(n) : (di + 1) % n;
-    this.dealer = this.players[d].id;
-    for (const p of this.players) {
-      if (p.chips < this.ante * 2) { p.chips += this.startChips; p.buyins++; this.ev('rebuy', p.id, this.startChips); }
+    const up = this.nextAnte(); if (up !== this.ante) { this.ante = up; this.maxBet = even(up * this.limit); if (this.played) this.ev('up', null, up); } this.played++;
+    const all = this.players.length, di = this.players.findIndex(p => p.id === this.dealer); let s = di < 0 ? this.rnd(all) : (di + 1) % all; while (this.players[s].place) s = (s + 1) % all;
+    const on = [...this.players.slice(s), ...this.players.slice(0, s)].filter(p => !p.place), n = on.length;           // dealer first
+    this.dealer = on[0].id;
+    for (const p of this.players) if (p.place) Object.assign(p, { st: 'out', blind: true, last: 0, sum: 0 });
+    for (const p of on) {
       p.chips -= this.ante; this.pot += this.ante;
       Object.assign(p, { st: 'in', blind: true, peek: null, last: 0, sum: this.ante, cards: [] });
     }
     this.ev('ante', null, this.ante);
-    for (let k = 0; k < 3; k++) for (let i = 1; i <= n; i++) this.players[(d + i) % n].cards.push(this.deck.shift());
+    for (let k = 0; k < 3; k++) for (let i = 1; i <= n; i++) on[i % n].cards.push(this.deck.shift());
     this.ev('deal', this.dealer);
-    this.phase = 'bet'; this.turn = this.players[(d + 1) % n].id; this.first = this.turn; this.round = 1;
+    this.phase = 'bet'; this.turn = on[1].id; this.first = this.turn; this.round = 1;
     return true;
   }
 
@@ -203,13 +224,13 @@ export class Table {
     if (!w) {                                             // the last players all left the table: covered hands play off
       const c = this.covers.pop();
       if (c) { this.pot += c.amt; const q = this.get(c.id); if (q) return this.settle(q, 'fold'); }
-      this.phase = 'done'; this.turn = null; this.result = { how: 'carry', w: null, pots: [] }; return;
+      this.phase = 'done'; this.turn = null; this.result = { how: 'carry', w: null, pots: [] }; this.check(); return;
     }
     if (this.covers.length) { this.reveal(w); return this.settle(w, 'cover'); }
-    if (w.blind) {                                        // blind survivor: pot carries over, hand is retained
+    if (w.blind && w.chips >= this.nextAnte()) {          // blind survivor: pot carries over, hand is retained (unless they could not pay the next ante)
       if (w.spare) { this.deck.push(...w.cards); w.cards = []; } else { w.spare = w.cards; w.cards = []; }
       w.peek = null; this.phase = 'done'; this.turn = null;
-      this.result = { how: 'carry', w: w.id, pots: [], amt: this.pot }; this.ev('carry', w.id, this.pot); return;
+      this.result = { how: 'carry', w: w.id, pots: [], amt: this.pot }; this.ev('carry', w.id, this.pot); this.check(); return;
     }
     this.settle(w, 'fold');
   }
@@ -228,15 +249,15 @@ export class Table {
     this.phase = 'done'; this.turn = null; this.stake = 0;
     const top = pots.slice().sort((a, b) => b.amt - a.amt)[0];
     this.result = { how, w: top ? top.id : cur.id, pots, amt: top ? top.amt : 0 };
-    for (const x of pots) this.ev('win', x.id, x.amt);
+    for (const x of pots) this.ev('win', x.id, x.amt); this.check();
   }
 
   // What one player is allowed to know. Everything sent to a phone, or shown to a bot, comes from here.
   view(id) {
     const me = this.get(id), v = {
       h: this.hand, ph: this.phase, pot: this.pot, cov: this.covers.map(c => ({ id: c.id, amt: c.amt })), stake: this.stake, ante: this.ante, mx: this.maxBet,
-      turn: this.turn, dl: this.dealer, rd: this.round, me: id, show: this.show, res: this.result, ev: this.events.slice(-14), start: this.startChips,
-      P: this.players.map(p => ({ i: p.id, n: p.name, a: p.av, c: p.chips, st: p.st, b: p.blind ? 1 : 0, l: p.last, s: p.sum, x: p.bot ? 1 : 0, r: p.spare ? 1 : 0, y: p.buyins, g: p.gone ? 1 : 0 })),
+      turn: this.turn, dl: this.dealer, rd: this.round, me: id, show: this.show, res: this.result, ev: this.events.slice(-14), start: this.startChips, champ: this.champ, nx: this.base * CLIMB[Math.min(CLIMB.length - 1, CLIMB.indexOf(this.ante / this.base) + 1)], up: this.champ ? 0 : RISE - (this.phase === 'bet' ? (this.played - 1) % RISE + 1 : this.played % RISE),
+      P: this.players.map(p => ({ i: p.id, n: p.name, a: p.av, c: p.chips, st: p.st, b: p.blind ? 1 : 0, l: p.last, s: p.sum, x: p.bot ? 1 : 0, r: p.spare ? 1 : 0, o: p.place, g: p.gone ? 1 : 0 })),
     };
     if (me) {
       v.L = this.legal(id);

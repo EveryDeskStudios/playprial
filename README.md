@@ -64,6 +64,8 @@ A portrait takes one to five minutes on an ordinary computer. No two players at 
 * Everyone folds to a blind player: the pot stays, and the hand is retained alongside a new one.
   If both hands are still unseen at a showdown, the better one plays (this table's ruling).
 * Can't afford the bet: cover the pot. Several players can cover; each cover seals its own pot.
+* Knockout: one stack each, the ante climbs every six hands, last player left wins. Latecomers take over a bot's chips until the first knockout, then watch until the next game.
+* If everyone folds to a blind player who couldn't pay the next ante, they take the pot instead of it carrying over.
 * No shuffling until a prial is shown, or shuffle every hand if you prefer.
 
 ## What is where

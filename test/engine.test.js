@@ -53,23 +53,35 @@ test('views never leak hidden cards', () => {
   const t = mk(4); t.startHand(); t.act('p0', { t: 'look' });
   assert.ok(!('cards' in t.view('p1').P[0])); assert.deepEqual(t.view('p1').my, [-1, -1, -1]); assert.equal(t.view('p0').my.length, 3); assert.deepEqual(t.view('p1').show, {});
 });
+test('knockout: broke players are out for good, the ante climbs, one player ends with everything', () => {
+  for (let g = 0; g < 150; g++) {
+    const n = 2 + g % 7, t = new Table({ ante: 10, startChips: 2000, rnd: k => Math.floor(Math.random() * k) }), out = new Set(); let h = 0, top = 0;
+    for (let i = 0; i < n; i++) t.add({ id: 'p' + i, name: 'P' + i, bot: { ...BOTS[i], skill: .85 } });
+    while (!t.champ) {
+      assert.ok(h++ < 400); assert.ok(t.startHand()); assert.ok(t.ante >= top); top = t.ante; for (const id of out) assert.equal(t.get(id).st, 'out');
+      while (t.phase === 'bet') { const p = t.get(t.turn); assert.ok(!out.has(p.id)); assert.ok(t.act(p.id, botDecide(t.view(p.id), p.bot))); }
+      for (const p of t.players) if (p.place) { out.add(p.id); assert.equal(p.chips, 0); } assert.equal(chips(t), n * 2000);
+    }
+    assert.equal(t.get(t.champ).chips, n * 2000); assert.equal(out.size, n - 1); assert.equal(t.startHand(), false); t.newGame(); assert.ok(t.startHand()); assert.equal(t.ante, 10); assert.equal(chips(t), n * 2000);
+  }
+});
 test('30,000 bot hands: chips and cards always balance, every hand ends', () => {
   let long = 0, hands = 0, acts = 0; const how = {}, net = {}, cats = {};
   for (let g = 0; g < 100; g++) {
     const n = 2 + g % 7, t = new Table({ ante: 10, maxBet: 500, startChips: 2000, shuffleEvery: g % 3 === 0, rnd: k => Math.floor(Math.random() * k) });
     for (let i = 0; i < n; i++) t.add({ id: 'p' + i, name: BOTS[i].name, bot: { ...BOTS[i], skill: i % 2 ? .2 : 1 } });
     for (let h = 0; h < 300; h++) {
-      t.startHand(); hands++; let k = 0;
+      if (t.champ) t.newGame(); t.startHand(); hands++; let k = 0;
       while (t.phase === 'bet') {
         const p = t.get(t.turn), v = t.view(p.id), a = botDecide(v, p.bot); assert.ok(t.act(p.id, a), JSON.stringify([a, v.L])); acts++;
         if (++k > 600) assert.fail('hand did not end');
       }
       long = Math.max(long, k); how[t.result.how] = (how[t.result.how] || 0) + 1;
-      assert.equal(chips(t), t.players.reduce((s, p) => s + p.buyins * 2000, 0));
+      assert.equal(chips(t), n * 2000);
       const all = [...t.deck, ...t.players.flatMap(p => [...p.cards, ...(p.spare || [])])]; assert.equal(new Set(all).size, 52); assert.equal(all.length, 52);
       assert.ok(JSON.stringify(t.view('p0')).length < 2900, 'view size');
     }
-    for (const p of t.players) { const k = p.bot.skill; (net[k] ||= []).push(p.chips - p.buyins * 2000); (cats[p.name] ||= []).push(p.chips - p.buyins * 2000); }
+    for (const p of t.players) { const k = p.bot.skill; (net[k] ||= []).push(p.chips - 2000); (cats[p.name] ||= []).push(p.chips - 2000); }
   }
   const avg = a => Math.round(a.reduce((x, y) => x + y, 0) / a.length);
   console.log({ hands, actsPerHand: (acts / hands).toFixed(1), long, how, skilled: avg(net[1]), weak: avg(net[.2]), ...Object.fromEntries(Object.entries(cats).map(([k, v]) => [k, avg(v)])) });

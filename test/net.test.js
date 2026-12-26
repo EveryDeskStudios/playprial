@@ -7,7 +7,7 @@ test('a view survives being packed small', () => {
   const h = new Host({ seats: 8, onView() {} }); h.addHuman('p1', 'Ann', 3); h.fill(); h.table.startHand(); clearTimeout(h.timer); const t = h.table; let k = 0;
   while (t.phase === 'bet' && k++ < 200) {
     const v = h.view('p1'), u = unpackView(JSON.parse(JSON.stringify(packView(v, 14))), 'p1', v.my, v.pk, v.L && [v.L.fold | 0, v.L.look | 0, v.L.min | 0, v.L.max | 0, v.L.div | 0, v.L.cover ?? -1, v.L.see | 0, v.L.blindMan | 0, v.L.keep | 0]);
-    for (const f of ['h', 'ph', 'pot', 'cov', 'stake', 'ante', 'mx', 'turn', 'dl', 'rd', 'me', 'show', 'res', 'start', 'my']) assert.deepEqual(u[f], v[f], f); assert.deepEqual(u.P.map(p => [p.i, p.n, p.c, p.st, p.b, p.r, p.y]), v.P.map(p => [p.i, p.n, p.c, p.st, p.b, p.r, p.y])); assert.deepEqual(u.L || null, v.L && { ...v.L });
+    for (const f of ['h', 'ph', 'pot', 'cov', 'stake', 'ante', 'mx', 'turn', 'dl', 'rd', 'me', 'show', 'res', 'start', 'my', 'champ', 'nx', 'up']) assert.deepEqual(u[f], v[f], f); assert.deepEqual(u.P.map(p => [p.i, p.n, p.c, p.st, p.b, p.r, p.o]), v.P.map(p => [p.i, p.n, p.c, p.st, p.b, p.r, p.o])); assert.deepEqual(u.L || null, v.L && { ...v.L });
     const p = t.get(t.turn); t.act(p.id, botDecide(t.view(p.id), p.bot || BOTS[0]));
   }
   h.stop();
@@ -28,6 +28,14 @@ test('rude names are refused however they are dressed up, and real names are not
   for (const n of rot(`cravf|C R A V F|c.r.a.v.f|c3a1f|crrrravf|céavf|cravf99|zl cr avf|c*avf|ｐｅｎｉｓ|𝓹𝓮𝓷𝓲𝓼|s*px|shhhpx|SHPX LBH|sipx|J4axre|p h a g|$uvg|fu1g|fuvg urnq|n55ubyr|o1gpu|f1hg|a1ttre|AvTTn|cnxv|snttbg|Nqbys Uvgyre|Anm1|Gur Encvfg|cnrqb|p0px|ovt qvpx|qvpx urnq|g1gf|oryy raq|X X X|Zvxr Uhag`).split('|')) { assert.equal(rude(n), true, 'let through: ' + n); assert.equal(cleanName(n), 'Guest'); }
   for (const n of `Dick|Dickens|Hancock|Peacock|Cockburn|Joe Cocker|Scunthorpe|Penistone|Clitheroe|Essex|Harshit|Dikshit|Kshitij|Akshita|Nigel|Nigeria|Cassie|Hassan|Titus|Cummings|Analise|Janus|Gay|Randy|Fanny|Ed Balls|Phuc|Fukuda|Nazia|Pedro|Draper|Therapist|Slutsky|Swank|Wankhede|Arsene|Pakistani|Spicer|Raccoon|Pornchai|Isis|Van Dyke|Hooker|Mitchell|Atwater|Semenov|Seaman|Lifshitz|Fagin|Pissarro|Crapper|Economist|Reg|Dot|Desmond|Priya|Tam|Colonel|Bernie|Marisol|Guest|You|Ann2|Bob 99|Player1|Tom1985|O'Brien|D.J.|José|Søren|Łukasz|Иван|Ольга|Νίκος|李雷|さくら|محمد|Eric Unterman`.split('|')) { assert.equal(rude(n), false, 'wrongly refused: ' + n); assert.equal(cleanName(n), n.slice(0, 12).trim()); }
   for (let i = 0; i < 5000; i++) assert.equal(rude(newCode()), false);          // table codes are random letters, which can spell things too
+});
+test('joining late never brings new chips', () => {
+  for (let g = 0; g < 200; g++) {
+    const seats = 2 + g % 7, h = new Host({ seats, onView() {} }), t = h.table, stop = () => clearTimeout(h.timer); h.addHuman('a', 'Ann', 0); h.start(); stop(); const all = t.players.length * t.startChips, sum = () => t.players.filter(p => !p.gone).reduce((s, p) => s + p.chips, 0) + t.pot + t.covers.reduce((s, c) => s + c.amt, 0);
+    const play = n => { while (n-- > 0 && !t.champ) { while (t.phase === 'bet') { const p = t.get(t.turn); t.act(p.id, botDecide(t.view(p.id), p.bot || BOTS[0])); } if (!t.champ) { h.nextHand(); stop(); } } };
+    play(g % 3); if (t.champ) { h.stop(); continue; } const shut = t.shut; let r = h.addHuman('b', 'Bob', g % 12); stop(); if (r === 'later') { play(1); if (!t.champ) { r = h.addHuman('b', 'Bob', g % 12); stop(); } }
+    if (r === true) { assert.ok(sum() <= all, sum() + ' of ' + all); if (shut) assert.ok(t.get('b').place, 'too late for this game'); assert.ok(t.players.filter(p => !p.gone).length <= seats); } play(400); assert.ok(t.champ); h.nextHand(); stop(); assert.equal(t.players.length, seats); assert.ok(t.players.every(p => p.place === 0)); h.stop();
+  }
 });
 test('names are cleaned', () => { assert.equal(cleanName('<img src=x>'), 'img srcx'); assert.equal(cleanName('  '), 'Guest'); assert.equal(cleanName('Zoë O’Brien-Smythe').length <= 12, true); });
 
