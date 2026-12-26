@@ -37,7 +37,7 @@ test('caller loses a tie', () => {
 });
 test('blind survivor: pot carries, hand retained, two hands next deal', () => {
   const t = mk(3); t.startHand(); t.act('p0', { t: 'fold' }); t.act('p1', { t: 'fold' });
-  assert.equal(t.result.how, 'carry'); const kept = t.get('p2').spare.slice(); t.dealer = 'p1'; t.startHand(); assert.equal(t.pot, 60);
+  assert.equal(t.result.how, 'carry'); const kept = t.get('p2').spare.slice(); t.dealer = 'p1'; t.startHand(); assert.equal(t.pot, 30 + 60);          // the carried pot, plus three antes of 20
   t.act('p0', { t: 'bet' }); t.act('p1', { t: 'bet' }); assert.equal(t.legal('p2').look, 2);
   t.act('p2', { t: 'look', v: 'old' }); assert.deepEqual(t.view('p2').my, kept); assert.equal(t.act('p2', { t: 'bet' }), false);
   t.act('p2', { t: 'throw' }); assert.equal(t.get('p2').blind, true); assert.deepEqual(t.view('p2').my, [-1, -1, -1]);
@@ -55,10 +55,10 @@ test('views never leak hidden cards', () => {
 });
 test('knockout: broke players are out for good, the ante climbs, one player ends with everything', () => {
   for (let g = 0; g < 150; g++) {
-    const n = 2 + g % 7, t = new Table({ ante: 10, startChips: 2000, rnd: k => Math.floor(Math.random() * k) }), out = new Set(); let h = 0, top = 0;
+    const n = 2 + g % 7, t = new Table({ ante: 10, startChips: 2000, rnd: k => Math.floor(Math.random() * k) }), out = new Set(); let h = 0;
     for (let i = 0; i < n; i++) t.add({ id: 'p' + i, name: 'P' + i, bot: { ...BOTS[i], skill: .85 } });
     while (!t.champ) {
-      assert.ok(h++ < 400); assert.ok(t.startHand()); assert.ok(t.ante >= top); top = t.ante; for (const id of out) assert.equal(t.get(id).st, 'out');
+      assert.ok(h++ < 400); assert.ok(t.startHand()); assert.equal(t.ante, 10 * h); assert.equal(t.maxBet, 500 * h); for (const id of out) assert.equal(t.get(id).st, 'out');
       while (t.phase === 'bet') { const p = t.get(t.turn); assert.ok(!out.has(p.id)); assert.ok(t.act(p.id, botDecide(t.view(p.id), p.bot))); }
       for (const p of t.players) if (p.place) { out.add(p.id); assert.equal(p.chips, 0); } assert.equal(chips(t), n * 2000);
     }

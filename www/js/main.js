@@ -1,4 +1,4 @@
-import { describe, percentile, score, RISE } from './engine.js';
+import { describe, percentile, score } from './engine.js';
 import { face, animal, preload, FACES } from './faces.js'; import { play, buzz, wake, setSound } from './audio.js'; import { local, online, roomHost, roomJoin, roomTables, cleanName } from './net.js'; import { rude } from './names.js'; import { SERVER } from './config.js'; import { cardFace } from './art.js';
 const $ = i => document.getElementById(i), el = (t, p = {}, ...k) => { const e = Object.assign(document.createElement(t), p); e.append(...k); return e; }, money = n => Math.round(n).toLocaleString('en-GB');
 const store = { get(k, d) { try { return { ...d, ...JSON.parse(localStorage.getItem('prial.' + k)) }; } catch { return { ...d }; } }, set(k, v) { try { localStorage.setItem('prial.' + k, JSON.stringify(v)); } catch { /* private mode */ } } };
@@ -9,8 +9,9 @@ let scene, game = null, view = null, lastEv = 0, bubbles = {}, raising = null, l
 
 // ---------------------------------------------------------------- sheets
 let closeCb = null;
-function sheet(title, nodes, onClose) { closeCb = onClose || null; const x = el('button', { className: 'x', textContent: '×', onclick: shut }); x.setAttribute('aria-label', 'Close'); $('sheet').replaceChildren(el('div', { className: 'top' }, el('h2', { textContent: title }), x), ...nodes); $('veil').hidden = false; $('sheet').scrollTop = 0; }
-function shut() { $('veil').hidden = true; const f = closeCb; closeCb = null; f?.(); }
+function sheet(title, nodes, onClose) { closeCb = onClose || null; const x = el('button', { className: 'x', textContent: '×', onclick: shut }); x.setAttribute('aria-label', 'Close'); $('sheet').replaceChildren(el('div', { className: 'top' }, el('h2', { textContent: title }), x), ...nodes); $('veil').hidden = false; $('sheet').scrollTop = 0; hold(true); }
+function shut() { $('veil').hidden = true; const f = closeCb; closeCb = null; f?.(); if ($('veil').hidden) hold(false); }
+function hold(on) { if (!game?.canNext) return; if (on) cancelAnimationFrame(clock); game.host.hold(on); }       // practice games wait for you; games with people do not
 $('veil').addEventListener('click', e => { if (e.target === $('veil')) shut(); }); addEventListener('keydown', e => { if (e.key === 'Escape' && !$('veil').hidden) shut(); });
 const seg = (label, opts, get, set, note) => { const row = el('div', { className: 'seg' }), n = el('small'); const draw = () => { row.replaceChildren(...opts.map(([v, t]) => { const b = el('button', { textContent: t, onclick: () => { set(v); play('tap'); draw(); } }); b.setAttribute('aria-pressed', get() === v); return b; })); n.textContent = typeof note === 'function' ? note(get()) : note || ''; n.hidden = !n.textContent; }; draw(); return el('div', { className: 'opt' }, el('span', { textContent: label }), row, n); };
 const btn = (t, cls, f) => el('button', { className: 'btn ' + cls, textContent: t, onclick: f }), para = h => el('div', { className: 'txt', innerHTML: h });
@@ -19,7 +20,7 @@ const tableOpts = net => [
   seg(net ? 'Seats at the table' : 'Players, including you', [2, 3, 4, 5, 6, 7, 8].map(n => [n, String(n)]), () => cfg.seats, setCfg('seats')),
   ...(net ? [seg('Empty seats', [[true, 'Bots fill them'], [false, 'Leave empty']], () => cfg.bots, setCfg('bots'))] : []),
   seg('Bots', [[.35, 'Gentle'], [.85, 'Steady'], [1, 'Sharp']], () => cfg.skill, setCfg('skill')),
-  seg('Ante', [[10, '10'], [20, '20'], [50, '50']], () => cfg.ante, setCfg('ante'), v => `Everyone starts with ${money(v * 200)} chips, and there are no more. The ante goes up every ${RISE} hands.`),
+  seg('Ante', [[10, '10'], [20, '20'], [50, '50']], () => cfg.ante, setCfg('ante'), v => `Everyone starts with ${money(v * 200)} chips, and there are no more. The ante goes up by ${v} every hand.`),
   seg('Shuffling', [[false, 'Traditional'], [true, 'Every hand']], () => cfg.shuffleEvery, setCfg('shuffleEvery'), v => v ? 'A full shuffle before each deal.' : 'Cards go under the pack unshuffled until a prial is shown, so sharp memories pay.'),
 ];
 const NONAME = 'Type a name so your friends know who you are.', RUDE = 'That name isn’t allowed at the table. Please pick another.';
@@ -34,9 +35,10 @@ const RANKS = [['Prial', 'Three of a kind. Threes beat everything, then aces, ki
 const rankRows = () => RANKS.map(([n, d, c]) => el('div', { className: 'hand' }, el('span', {}, ...c.map(cardFace)), el('div', {}, el('b', { textContent: n }), el('small', { textContent: d }))));
 function rules() {
   sheet('How to play', [para('<p>Everyone puts in an ante and gets three cards. Bet that yours are the best, or make everyone believe it. Last player in takes the pot.</p>'), ...rankRows(), para(`<p><b>Betting.</b> Go round the table clockwise. Match the last bet, raise it, or fold. It keeps going round until all but one have folded, or two are left and one pays to see. A raise can be no bigger than the pot.</p>
+<p><b>The clock.</b> You have 20 seconds to stay in or fold. Run out of time and you fold. Against the bots, the clock stops while you read this or have the menu open.</p>
 <p><b>Playing blind.</b> Leave your cards face down and every bet costs you half. You can look when it is your turn, and then you pay full price.</p><p><b>Seeing.</b> Only when two are left. It costs double your normal bet. If the hands are equal, whoever paid to see loses.</p><p><b>You can’t see a blind man.</b> If your last opponent is blind and you are not, you can only bet or fold. They can see you.</p>
 <p><b>Winning blind.</b> If everyone folds to a blind player, the pot stays for the next deal and they keep their unseen hand as well as a new one. Look at either: keep it and the other goes, or throw it in and play the other blind. If both are still unseen at a showdown, this table plays the better one.</p>
-<p><b>Covering the pot.</b> Can’t afford the bet in the middle of a hand? Put in everything you have and your cards sit on that pot. The others start a new pot, and its winner plays you for yours. The new pot’s winner takes a tie.</p><p><b>Knockout.</b> Everyone starts level and nobody gets more chips. If you can’t pay the next ante, you are out. The ante goes up every ${RISE} hands, and the last player left wins the game. Late arrivals take over a bot’s chips until the first knockout; after that they watch until the next game.</p><p>If everyone folds to a blind player who couldn’t pay the next ante, they take the pot at once.</p>`), btn('Got it', 'main', shut)]);
+<p><b>Covering the pot.</b> Can’t afford the bet in the middle of a hand? Put in everything you have and your cards sit on that pot. The others start a new pot, and its winner plays you for yours. The new pot’s winner takes a tie.</p><p><b>Knockout.</b> Everyone starts level and nobody gets more chips. If you can’t pay the next ante, you are out. The ante goes up by the starting amount every hand, and the last player left wins the game. Late arrivals take over a bot’s chips until the first knockout; after that they watch until the next game.</p><p>If everyone folds to a blind player who couldn’t pay the next ante, they take the pot at once.</p>`), btn('Got it', 'main', shut)]);
 }
 function stats() { const s = (n, t) => { const d = el('div'); d.append(el('span', { className: 'num', textContent: n }), t); return d; }; sheet('Your record', [el('div', { className: 'stat' }, s(money(rec.titles), 'games won'), s(money(rec.games), 'games finished'), s(money(rec.hands), 'hands played'), s(money(rec.won), 'pots won'), s(money(rec.best), 'biggest pot'), s(rec.hands ? Math.round(rec.won / rec.hands * 100) + '%' : '0%', 'of hands won')), para('<p>Best hand held: <b></b></p>'), btn('Done', 'main', shut)]); $('sheet').querySelector('.txt b').textContent = rec.top || 'none yet'; }
 
@@ -47,7 +49,7 @@ let inLobby = false, lobbyErr = '', status = '', ticket = 0, listTables = null, 
 const address = code => { if (hosted()) try { history.replaceState(null, '', location.pathname + (code ? '#' + code : '')); } catch { /* sandboxed */ } };
 const cb = {
   onView, onStatus(t) { status = t; view ? render(view) : waiting(t); },
-  onLobby(l) { lobby = l; if (!l.started) lobbySheet(); else if (inLobby) { inLobby = false; closeCb = null; $('veil').hidden = true; } if (view) render(view); },
+  onLobby(l) { lobby = l; if (!l.started) lobbySheet(); else if (inLobby) { inLobby = false; closeCb = null; $('veil').hidden = true; } if (view) render(view); else if (l.started) waiting('You’ll be dealt in as soon as there’s a seat.'); },
   onSeat(s) { seatAt = Date.now(); store.set('seat', s ? { ...s, at: seatAt } : {}); address(s?.code); },
   onError(m, fatal) { if (fatal) { quit(); sheet('Table closed', [note(m), btn('Back to the bar', 'main', shut)]); } else { lobbyErr = m; if (inLobby) lobbySheet(); } },
 };
@@ -116,7 +118,7 @@ function onView(v) {
   if (!fresh || newHand) for (const e of evs) {
     const mine = e.p === v.me;
     if (e.t === 'bet' || e.t === 'raise' || e.t === 'see' || e.t === 'cover') { scene.betFx(e.p, e.v); say(e.p, e.t === 'raise' ? 'Raise ' + money(e.v) : e.t === 'see' ? 'See you, ' + money(e.v) : e.t === 'cover' ? 'Covers the pot' : (v.P.find(p => p.i === e.p)?.b ? 'Blind ' : 'Bet ') + money(e.v)); }
-    gesture(portrait(e.p), e.t === 'cover' || e.t === 'throw' ? 'raise' : e.t); if (e.t === 'fold') { say(e.p, 'Fold', 1100); if (mine) buzz(); } if (e.t === 'look') say(e.p, 'Looks', 900); if (e.t === 'throw') say(e.p, 'Throws one in', 1200);
+    gesture(portrait(e.p), e.t === 'cover' || e.t === 'throw' ? 'raise' : e.t); if (e.t === 'fold') { say(e.p, 'Fold', 1100); if (mine) buzz(); } if (e.t === 'look') say(e.p, 'Looks', 900); if (e.t === 'time') say(e.p, 'Out of time', 1600); if (e.t === 'throw') say(e.p, 'Throws one in', 1200);
     if (e.t === 'win') { scene.winFx(e.p, e.v); if (mine) { setTimeout(() => play('win'), 1100); buzz('HEAVY'); } } if (e.t === 'bust') { setTimeout(() => say(e.p, 'I’m out!', 2200), 1500); if (mine) setTimeout(() => play('lose'), 1500); } if (e.t === 'champ' && mine) { setTimeout(() => play('win'), 2300); }
     if (e.t === 'ante') setTimeout(() => play('chip'), 60);
   }
@@ -142,8 +144,8 @@ function render(v) {
 function mine(v) {
   const m = v.P.find(p => p.i === v.me), box = $('mine'), [pic, a, b] = box.children; box.hidden = !m; if (!m) return; const open = v.my && v.my[0] >= 0;
   if (pic.dataset.a !== String(m.a)) { pic.dataset.a = m.a; pic.innerHTML = face(m.a); } pic.className = 'pic' + mood(v, m).replace(' dim', ''); pic.hidden = v.ph === 'done' && v.res?.w === v.me;   /* the winner's picture moves to the result */ let t = '', s = '';
-  if (m.o && !v.show[v.me]) { t = m.o > 0 ? `You’re out, ${nth(m.o)} place` : 'You’re watching'; s = 'You play in the next game'; } else if (m.st === 'fold') t = 'You folded'; else if (m.st === 'out' || !v.h) t = v.h ? 'You’re in next hand' : ''; else if (v.res?.how === 'carry' && v.res.w === v.me) t = 'Hand retained'; else if (open) { t = describe(v.my); if (me.hints) s = v.pk ? 'Keep it, or throw it in unseen for the other' : `Beats ${Math.round(percentile(v.my) * 100)} hands in 100`; } else { t = m.r ? 'Two hands, both blind' : 'Playing blind'; s = 'Your bets cost half'; }
-  a.replaceChildren(el('b', { textContent: t }), el('small', { textContent: s })); b.replaceChildren(el('b', { textContent: m.o ? '' : money(m.c) }), el('small', { textContent: m.o ? '' : v.champ || !v.h ? 'your chips' : v.up ? `Ante ${money(v.nx)} in ${v.up + (v.ph === 'bet' ? 1 : 0)} hands` : `Next hand, ante ${money(v.nx)}` }));
+  if (m.o && !v.show[v.me]) { t = m.o > 0 ? `You’re out, ${nth(m.o)} place` : 'You’re watching'; s = 'You play in the next game'; } else if (m.st === 'fold') { t = 'You folded'; if (v.ev.some(e => e.t === 'time' && e.p === v.me && e.k > (v.ev.findLast(q => q.t === 'deal')?.k || 0))) s = 'You ran out of time'; } else if (m.st === 'out' || !v.h) t = v.h ? 'You’re in next hand' : ''; else if (v.res?.how === 'carry' && v.res.w === v.me) t = 'Hand retained'; else if (open) { t = describe(v.my); if (me.hints) s = v.pk ? 'Keep it, or throw it in unseen for the other' : `Beats ${Math.round(percentile(v.my) * 100)} hands in 100`; } else { t = m.r ? 'Two hands, both blind' : 'Playing blind'; s = 'Your bets cost half'; }
+  a.replaceChildren(el('b', { textContent: t }), el('small', { textContent: s })); b.replaceChildren(el('b', { textContent: m.o ? '' : money(m.c) }), el('small', { textContent: m.o ? '' : v.champ || !v.h ? 'your chips' : `Next ante ${money(v.nx)}` }));
 }
 const act = a => { wake(); raising = null; buzz(); game?.act(a); };
 function acts(v) {
@@ -170,7 +172,15 @@ function acts(v) {
   }
   box.replaceChildren(...k);
 }
-function tick() { cancelAnimationFrame(clock); const v = view; if (!v?.tm || v.ph !== 'bet' || !v.ms) return; const end = v._end ||= performance.now() + v.ms; const f = () => { const l = Math.max(0, end - performance.now()), fr = Math.min(1, l / v.tm), c = document.querySelector('.ring circle'); if (c) { c.style.strokeDashoffset = 100 * (1 - fr); c.style.stroke = fr < .25 ? '#ff6472' : ''; } if (v.turn === v.me) { const s = $('mine').lastElementChild?.lastElementChild; if (s) s.textContent = Math.ceil(l / 1000) + ' seconds left'; } if (l > 0 && view === v) clock = requestAnimationFrame(f); }; f(); }
+function tick() {                                         // the turn clock: a ring round other people, a bar over your own buttons
+  cancelAnimationFrame(clock); const v = view, bar = $('clock'), my = v?.turn === v?.me && v?.ph === 'bet' && !!v.tm; bar.classList.toggle('on', my); if (!v?.tm || v.ph !== 'bet' || !v.ms) return;
+  const end = v._end ||= performance.now() + v.ms; let was = 99;
+  const f = () => {
+    const l = Math.max(0, Math.min(v.tm, end - performance.now())), fr = l / v.tm, n = Math.ceil(l / 1000), c = document.querySelector('.ring circle'); if (c) { c.style.strokeDashoffset = 100 * (1 - fr); c.style.stroke = n <= 5 ? '#ff6472' : ''; }
+    if (my) { bar.firstElementChild.style.transform = `scaleX(${fr})`; bar.classList.toggle('low', n <= 5); if (n !== was) { $('mine').lastElementChild.lastElementChild.textContent = n === 1 ? '1 second left' : n + ' seconds left'; if (n <= 5 && n > 0 && was < 99) play('tick'); was = n; } }
+    if (l > 0 && view === v) clock = requestAnimationFrame(f);
+  }; f();
+}
 function layout() { if (!view) return; const w = innerWidth - scene.pads.right, low = innerHeight - (scene.pads.right ? 30 : $('dock').offsetHeight); const at = new Map(), roomy = innerWidth >= 600 && innerHeight > 560, few = view.P.length < 5 && innerHeight > 560, big = (roomy ? 96 : 76) + (few ? 18 : 0); let near = 999;
   for (const e of $('seats').children) { const p = !e.hidden && scene.screen(e.dataset.i); if (p) { for (const q of at.values()) if (Math.abs(q[0] - p[0]) < 70) near = Math.min(near, Math.abs(q[1] - p[1])); at.set(e, p); } }
   const s = Math.round(Math.max(54, Math.min(big, (near - 40) / .88))), lo = Math.max(41, s * .5 - 2); $('seats').style.setProperty('--s', s + 'px');      // big pictures at a quiet table, smaller when seats are stacked closely
@@ -180,7 +190,7 @@ let dockMax = 0, raf = 0; function measure() { cancelAnimationFrame(raf); raf = 
 // ---------------------------------------------------------------- start up
 $('goBots').onclick = () => { wake(); botSheet(); }; $('goPeople').onclick = () => { wake(); peopleSheet(); }; $('goRules').onclick = rules; $('goStats').onclick = stats; $('who').onclick = whoSheet; $('menu').onclick = menu; $('ranks').onclick = () => sheet('What beats what', [...rankRows(), btn('Back to the table', 'main', shut)]);
 $('gl').addEventListener('pointerup', e => { if (!view?.L?.look) return; const r = $('gl').getBoundingClientRect(), h = scene.hit(e.clientX - r.left, e.clientY - r.top); if (h) act({ t: 'look', v: view.L.look === 2 ? h : undefined }); });
-saveMe(); whoBtn(); addEventListener('pointerdown', wake, { once: true }); document.addEventListener('visibilitychange', () => { if (game) stayAwake(true); });
+saveMe(); whoBtn(); addEventListener('pointerdown', wake, { once: true }); document.addEventListener('visibilitychange', () => { if (!game) return; stayAwake(true); if (document.hidden) hold(true); else if ($('veil').hidden) hold(false); });
 if (hosted()) {                                           // on its own web address, Prial can be installed like an app and opens with no signal
   document.head.append(el('link', { rel: 'manifest', href: 'manifest.webmanifest' })); if (isSecureContext && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(e => console.warn('offline copy not kept', e?.name));
   const show = v => { $('install').hidden = !v; if (scene && !$('home').hidden) home(); }, apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1, running = matchMedia('(display-mode:standalone)').matches || navigator.standalone;

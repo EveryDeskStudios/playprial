@@ -2,9 +2,9 @@
 //   node server/server.js        (PORT defaults to 8080)
 import { createServer } from 'node:http'; import { readFileSync, readdirSync } from 'node:fs'; import { randomBytes, createHash } from 'node:crypto'; import { gzipSync } from 'node:zlib';
 import { join, extname, relative, sep } from 'node:path'; import { fileURLToPath } from 'node:url'; import { networkInterfaces } from 'node:os';
-import { WebSocketServer } from 'ws'; import { Host, freeAnimal } from '../www/js/host.js'; import { newCode, cleanName, clampRules } from '../www/js/net.js';
+import { WebSocketServer } from 'ws'; import { Host, freeAnimal, TURN_MS } from '../www/js/host.js'; import { newCode, cleanName, clampRules } from '../www/js/net.js';
 
-const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..', 'www'), PORT = +process.env.PORT || 8080, TURN = +process.env.TURN_MS || 30000, PACE = +process.env.PACE || 1, MAX_ROOMS = +process.env.MAX_ROOMS || 500, MAX_SOCKETS = +process.env.MAX_SOCKETS || 2000;
+const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..', 'www'), PORT = +process.env.PORT || 8080, TURN = +process.env.TURN_MS || TURN_MS, PACE = +process.env.PACE || 1, MAX_ROOMS = +process.env.MAX_ROOMS || 500, MAX_SOCKETS = +process.env.MAX_SOCKETS || 2000;
 
 // ---------------------------------------------------------------- the web page
 // Every file is read once at start-up and served from memory, compressed. Nothing outside www can be asked for.

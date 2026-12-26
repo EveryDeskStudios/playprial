@@ -7,7 +7,7 @@ test('a view survives being packed small', () => {
   const h = new Host({ seats: 8, onView() {} }); h.addHuman('p1', 'Ann', 3); h.fill(); h.table.startHand(); clearTimeout(h.timer); const t = h.table; let k = 0;
   while (t.phase === 'bet' && k++ < 200) {
     const v = h.view('p1'), u = unpackView(JSON.parse(JSON.stringify(packView(v, 14))), 'p1', v.my, v.pk, v.L && [v.L.fold | 0, v.L.look | 0, v.L.min | 0, v.L.max | 0, v.L.div | 0, v.L.cover ?? -1, v.L.see | 0, v.L.blindMan | 0, v.L.keep | 0]);
-    for (const f of ['h', 'ph', 'pot', 'cov', 'stake', 'ante', 'mx', 'turn', 'dl', 'rd', 'me', 'show', 'res', 'start', 'my', 'champ', 'nx', 'up']) assert.deepEqual(u[f], v[f], f); assert.deepEqual(u.P.map(p => [p.i, p.n, p.c, p.st, p.b, p.r, p.o]), v.P.map(p => [p.i, p.n, p.c, p.st, p.b, p.r, p.o])); assert.deepEqual(u.L || null, v.L && { ...v.L });
+    for (const f of ['h', 'ph', 'pot', 'cov', 'stake', 'ante', 'mx', 'turn', 'dl', 'rd', 'me', 'show', 'res', 'start', 'my', 'champ', 'nx']) assert.deepEqual(u[f], v[f], f); assert.deepEqual(u.P.map(p => [p.i, p.n, p.c, p.st, p.b, p.r, p.o]), v.P.map(p => [p.i, p.n, p.c, p.st, p.b, p.r, p.o])); assert.deepEqual(u.L || null, v.L && { ...v.L });
     const p = t.get(t.turn); t.act(p.id, botDecide(t.view(p.id), p.bot || BOTS[0]));
   }
   h.stop();
@@ -34,8 +34,13 @@ test('joining late never brings new chips', () => {
     const seats = 2 + g % 7, h = new Host({ seats, onView() {} }), t = h.table, stop = () => clearTimeout(h.timer); h.addHuman('a', 'Ann', 0); h.start(); stop(); const all = t.players.length * t.startChips, sum = () => t.players.filter(p => !p.gone).reduce((s, p) => s + p.chips, 0) + t.pot + t.covers.reduce((s, c) => s + c.amt, 0);
     const play = n => { while (n-- > 0 && !t.champ) { while (t.phase === 'bet') { const p = t.get(t.turn); t.act(p.id, botDecide(t.view(p.id), p.bot || BOTS[0])); } if (!t.champ) { h.nextHand(); stop(); } } };
     play(g % 3); if (t.champ) { h.stop(); continue; } const shut = t.shut; let r = h.addHuman('b', 'Bob', g % 12); stop(); if (r === 'later') { play(1); if (!t.champ) { r = h.addHuman('b', 'Bob', g % 12); stop(); } }
-    if (r === true) { assert.ok(sum() <= all, sum() + ' of ' + all); if (shut) assert.ok(t.get('b').place, 'too late for this game'); assert.ok(t.players.filter(p => !p.gone).length <= seats); } play(400); assert.ok(t.champ); h.nextHand(); stop(); assert.equal(t.players.length, seats); assert.ok(t.players.every(p => p.place === 0)); h.stop();
+    if (r === true) { assert.ok(sum() <= all, sum() + ' of ' + all); if (shut) assert.ok(t.get('b').place, 'too late for this game'); assert.ok(t.players.filter(p => !p.gone).length <= seats + (shut ? 1 : 0)); } else assert.ok(r === 'later' || t.players.every(p => !p.bot || p.gone), 'only a table with no bots can be full: ' + r); play(400); assert.ok(t.champ); h.nextHand(); stop(); assert.equal(t.players.length, seats); assert.ok(t.players.every(p => p.place === 0)); h.stop();
   }
+});
+test('the clock: out of time folds you, and practice games can pause it', async () => {
+  const seen = [], h = new Host({ seats: 3, turnMs: 300, auto: false, pace: .001, onView: (_, v) => seen.push(v) }), t = h.table; h.addHuman('a', 'Ann', 0); h.fill(); t.dealer = t.players.at(-2).id; while (t.players[(t.players.findIndex(p => p.id === t.dealer) + 2) % 3].id !== 'a') t.dealer = t.players[(t.players.findIndex(p => p.id === t.dealer) + 1) % 3].id;
+  h.nextHand(); assert.equal(t.turn, 'a'); assert.equal(seen.at(-1).tm, 300); await wait(100); h.hold(true); await wait(500); assert.equal(t.get('a').st, 'in', 'paused'); h.hold(false); assert.ok(seen.at(-1).ms < 260 && seen.at(-1).ms > 100, 'time left is kept: ' + seen.at(-1).ms);
+  await wait(320); assert.equal(t.get('a').st, 'fold'); assert.ok(t.events.some(e => e.t === 'time' && e.p === 'a')); await wait(400); assert.equal(t.hand, 1, 'practice waits for you to deal'); h.stop();
 });
 test('names are cleaned', () => { assert.equal(cleanName('<img src=x>'), 'img srcx'); assert.equal(cleanName('  '), 'Guest'); assert.equal(cleanName('Zoë O’Brien-Smythe').length <= 12, true); });
 

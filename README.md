@@ -29,7 +29,7 @@ Good to know:
 * Tables live in memory: restarting the server closes them.
 * Rude and hateful names are refused, disguised ones too. The word list is in `www/js/names.js`, in rot13.
 * Search engines are asked not to list the address. Set `PUBLIC=1` to allow it.
-* Other settings: `PORT`, `TURN_MS` (turn clock, default 30000), `MAX_ROOMS` (default 500).
+* Other settings: `PORT`, `TURN_MS` (turn clock, default 20000), `MAX_ROOMS` (default 500).
 
 ## For the app stores
 
@@ -64,7 +64,9 @@ A portrait takes one to five minutes on an ordinary computer. No two players at 
 * Everyone folds to a blind player: the pot stays, and the hand is retained alongside a new one.
   If both hands are still unseen at a showdown, the better one plays (this table's ruling).
 * Can't afford the bet: cover the pot. Several players can cover; each cover seals its own pot.
-* Knockout: one stack each, the ante climbs every six hands, last player left wins. Latecomers take over a bot's chips until the first knockout, then watch until the next game.
+* Knockout: one stack each, the ante goes up by its starting amount every hand, last player left wins.
+* 20 seconds to stay in or fold, or you fold. Against the bots the clock stops while the rules or menu are open.
+* Latecomers take over a bot's chips until the first knockout, then watch until the next game.
 * If everyone folds to a blind player who couldn't pay the next ante, they take the pot instead of it carrying over.
 * No shuffling until a prial is shown, or shuffle every hand if you prefer.
 

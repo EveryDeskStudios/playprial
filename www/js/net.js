@@ -1,5 +1,5 @@
 // Ways to reach a table. Each one gives the app the same things: onView, onLobby, act(), leave().
-import { Host, freeAnimal } from './host.js'; import { rude } from './names.js';
+import { Host, freeAnimal, TURN_MS } from './host.js'; import { rude } from './names.js';
 export const CODE = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const newCode = () => { let c; do c = Array.from(crypto.getRandomValues(new Uint8Array(4)), b => CODE[b % CODE.length]).join(''); while (rude(c)); return c; };
 export const cleanName = s => { const t = String(s ?? '').replace(/[^\p{L}\p{N} .'\-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 12); return !t || rude(s) || rude(t) ? 'Guest' : t; };   // everyone's name comes through here, whoever sent it
@@ -7,7 +7,7 @@ export const clampRules = r => { const ante = [10, 20, 50].includes(r?.ante) ? r
 
 // 1. Practice table on this device, against bots.
 export function local(cfg, me, cb) {
-  const h = new Host({ rules: clampRules(cfg), seats: cfg.seats, skill: cfg.skill, pace: cfg.pace, onView: (_, v) => cb.onView(v) });
+  const h = new Host({ rules: clampRules(cfg), seats: cfg.seats, skill: cfg.skill, pace: cfg.pace, turnMs: TURN_MS, auto: false, onView: (_, v) => cb.onView(v) });
   h.addHuman('me', me.name, me.av); h.start(); return { act: a => h.act('me', a), leave: () => h.stop(), canNext: true, host: h };
 }
 
@@ -62,9 +62,9 @@ const unseal = async (key, s) => { const b = un64(s); return new TextDecoder().d
 // A record may be at most 4 KB, so the table travels as short lists.
 const packL = L => L ? [L.fold | 0, L.look | 0, L.min | 0, L.max | 0, L.div | 0, L.cover ?? -1, L.see | 0, L.blindMan | 0, L.keep | 0] : 0;
 const unpackL = a => { if (!Array.isArray(a)) return null; const [fold, look, min, max, div, cover, see, bm, keep] = a; if (keep) return { keep: 1 }; const L = { fold, look }; if (min) Object.assign(L, { min, max, div }); if (cover >= 0) L.cover = cover; if (see) L.see = see; if (bm) L.blindMan = 1; return L; };
-export const packView = (v, events = 10) => [v.h, v.ph, v.pot, v.cov.map(c => [c.id, c.amt]), v.stake, v.ante, v.mx, v.turn, v.dl, v.rd, v.show, v.res, v.start, v.ev.slice(-events).map(e => [e.k, e.t, e.p ?? 0, e.v ?? 0]), v.P.map(p => [p.i, p.n, p.a, p.c, p.st, p.b, p.x, p.r, p.o, p.g]), v.ms || 0, v.tm || 0, v.off || 0, v.champ || 0, v.nx, v.up];
-export const unpackView = ([h, ph, pot, cov, stake, ante, mx, turn, dl, rd, show, res, start, ev, P, ms, tm, off, champ, nx, up], me, my, pk, L) => {
-  const v = { h, ph, pot, cov: cov.map(([id, amt]) => ({ id, amt })), stake, ante, mx, turn, dl, rd, me, show, res, start, my, L: unpackL(L), ms, tm, champ: champ || null, nx, up, ev: ev.map(([k, t, p, x]) => ({ k, t, p: p || null, v: x })), P: P.map(([i, n, a, c, st, b, x, r, o, g]) => ({ i, n: cleanName(n), a, c, st, b, x, r, o, g })) };
+export const packView = (v, events = 10) => [v.h, v.ph, v.pot, v.cov.map(c => [c.id, c.amt]), v.stake, v.ante, v.mx, v.turn, v.dl, v.rd, v.show, v.res, v.start, v.ev.slice(-events).map(e => [e.k, e.t, e.p ?? 0, e.v ?? 0]), v.P.map(p => [p.i, p.n, p.a, p.c, p.st, p.b, p.x, p.r, p.o, p.g]), v.ms || 0, v.tm || 0, v.off || 0, v.champ || 0, v.nx];
+export const unpackView = ([h, ph, pot, cov, stake, ante, mx, turn, dl, rd, show, res, start, ev, P, ms, tm, off, champ, nx], me, my, pk, L) => {
+  const v = { h, ph, pot, cov: cov.map(([id, amt]) => ({ id, amt })), stake, ante, mx, turn, dl, rd, me, show, res, start, my, L: unpackL(L), ms, tm, champ: champ || null, nx, ev: ev.map(([k, t, p, x]) => ({ k, t, p: p || null, v: x })), P: P.map(([i, n, a, c, st, b, x, r, o, g]) => ({ i, n: cleanName(n), a, c, st, b, x, r, o, g })) };
   if (pk) v.pk = pk; if (off) v.off = off; return v;
 };
 
@@ -73,7 +73,7 @@ export const roomTables = room => room.peers().filter(p => !p.sameTab && p.kind 
 
 export async function roomHost(room, cfg, me, cb) {
   const { priv, pub } = await newKeys(), code = newCode(), people = new Map(); let started = false, dead = false, ready = false, seq = 0, serial = 0, queued = false;
-  const h = new Host({ rules: clampRules(cfg), seats: cfg.seats, skill: cfg.skill, bots: cfg.bots, turnMs: 30000, onView: (id, v) => { if (id === 'me') cb.onView(v); tell(); } });
+  const h = new Host({ rules: clampRules(cfg), seats: cfg.seats, skill: cfg.skill, bots: cfg.bots, turnMs: TURN_MS, onView: (id, v) => { if (id === 'me') cb.onView(v); tell(); } });
   const who = () => [[me.name, me.av], ...[...people.values()].filter(p => p.on && p.seat !== false).map(p => [p.name, p.av])];
   const lobby = () => cb.onLobby({ code, people: who().map(([n, a]) => ({ n, a })), host: true, seats: h.seats, started });
   const tell = () => { if (ready && !queued) { queued = true; queueMicrotask(() => { queued = false; publish(); }); } };

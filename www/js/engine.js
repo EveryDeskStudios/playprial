@@ -55,8 +55,7 @@ export function secureRandom(n) {             // unbiased integer 0..n-1
   return b[0] % n;
 }
 const even = n => Math.floor(n / 2) * 2;
-// Knockout: nobody gets more chips. The ante climbs every few hands, so the night ends with one player holding the lot.
-const CLIMB = [1, 2, 3, 5, 8, 12, 20, 30, 50, 80, 120, 200]; export const RISE = 6;
+// Knockout: nobody gets more chips, and the ante goes up by its starting amount every hand, so one player ends up with the lot.
 
 export class Table {
   constructor({ ante = 10, maxBet = 500, shuffleEvery = false, startChips = 2000, rnd = secureRandom } = {}) {
@@ -70,7 +69,7 @@ export class Table {
   get active() { return this.players.filter(p => p.st === 'in'); }
   get alive() { return this.players.filter(p => !p.gone && !p.place); }                 // place: where a knocked-out player finished
   get running() { return this.played > 0 && !this.champ; }
-  nextAnte() { return this.base * CLIMB[Math.min(CLIMB.length - 1, Math.floor(this.played / RISE))]; }
+  nextAnte() { return this.base * (this.played + 1); }
 
   add({ id, name, av = 0, bot = null, chips = this.startChips, watch = false }) {
     if (this.players.length >= MAX_PLAYERS || this.get(id)) return false;
@@ -125,7 +124,7 @@ export class Table {
       for (let i = this.deck.length - 1; i > 0; i--) { const j = this.rnd(i + 1); [this.deck[i], this.deck[j]] = [this.deck[j], this.deck[i]]; }
       this.needShuffle = false; this.ev('shuffle');
     }
-    const up = this.nextAnte(); if (up !== this.ante) { this.ante = up; this.maxBet = even(up * this.limit); if (this.played) this.ev('up', null, up); } this.played++;
+    this.ante = this.nextAnte(); this.maxBet = even(this.ante * this.limit); this.played++;
     const all = this.players.length, di = this.players.findIndex(p => p.id === this.dealer); let s = di < 0 ? this.rnd(all) : (di + 1) % all; while (this.players[s].place) s = (s + 1) % all;
     const on = [...this.players.slice(s), ...this.players.slice(0, s)].filter(p => !p.place), n = on.length;           // dealer first
     this.dealer = on[0].id;
@@ -256,7 +255,7 @@ export class Table {
   view(id) {
     const me = this.get(id), v = {
       h: this.hand, ph: this.phase, pot: this.pot, cov: this.covers.map(c => ({ id: c.id, amt: c.amt })), stake: this.stake, ante: this.ante, mx: this.maxBet,
-      turn: this.turn, dl: this.dealer, rd: this.round, me: id, show: this.show, res: this.result, ev: this.events.slice(-14), start: this.startChips, champ: this.champ, nx: this.base * CLIMB[Math.min(CLIMB.length - 1, CLIMB.indexOf(this.ante / this.base) + 1)], up: this.champ ? 0 : RISE - (this.phase === 'bet' ? (this.played - 1) % RISE + 1 : this.played % RISE),
+      turn: this.turn, dl: this.dealer, rd: this.round, me: id, show: this.show, res: this.result, ev: this.events.slice(-14), start: this.startChips, champ: this.champ, nx: this.nextAnte(),
       P: this.players.map(p => ({ i: p.id, n: p.name, a: p.av, c: p.chips, st: p.st, b: p.blind ? 1 : 0, l: p.last, s: p.sum, x: p.bot ? 1 : 0, r: p.spare ? 1 : 0, o: p.place, g: p.gone ? 1 : 0 })),
     };
     if (me) {
